@@ -52,6 +52,57 @@ class ChatAgentService:
         # Return up to top_k of the highest quality, deduplicated chunks
         return compressed_chunks[:top_k]
 
+    def _search_context_balanced(self, workspace_id: str, query: str, top_k: int = 8, paper_id: Optional[str] = None) -> List[str]:
+        """
+        Retrieval for workspace-wide analysis (summaries, contradictions, gaps).
+        Questions like "do these papers contradict each other?" barely resemble any chunk, so the
+        similarity cutoff would drop everything, and plain top-k can be filled by a single paper.
+        Instead: take a wide candidate set, pick chunks round-robin across papers so each one is
+        represented, and label every chunk with its paper's title so the model can attribute claims.
+        """
+        from qdrant_client.http import models
+        from services.indexer import ensure_workspace_indexed
+        from utils.supabase_client import supabase
+
+        collection_name = vector_db.collection_name(workspace_id)
+        ensure_workspace_indexed(workspace_id)
+        if not vector_db.collection_exists(collection_name):
+            return []
+
+        query_filter = None
+        if paper_id:
+            query_filter = models.Filter(must=[models.FieldCondition(key="paper_id", match=models.MatchValue(value=paper_id))])
+
+        results = vector_db.qdrant.search(
+            collection_name=collection_name,
+            query_vector=vector_db.model.encode([query])[0].tolist(),
+            query_filter=query_filter,
+            limit=max(60, top_k * 6),
+        )
+
+        # Group hits by paper, keeping each paper's hits in relevance order
+        by_paper: Dict[str, List[str]] = {}
+        for hit in results:
+            if hit.payload and hit.payload.get("text"):
+                by_paper.setdefault(hit.payload.get("paper_id", ""), []).append(hit.payload["text"])
+
+        titles: Dict[str, str] = {}
+        try:
+            rows = supabase.table("papers").select("id, title").in_("id", list(by_paper.keys())).execute().data or []
+            titles = {r["id"]: r.get("title") or "Untitled" for r in rows}
+        except Exception as e:
+            print(f"[ChatAgent] Could not load paper titles: {e}")
+
+        # Round-robin across papers so no single paper crowds out the others
+        ordered: List[Dict[str, Any]] = []
+        queues = [(pid, list(texts)) for pid, texts in by_paper.items()]
+        while any(q for _, q in queues):
+            for pid, q in queues:
+                if q:
+                    ordered.append({"text": f"[Paper: {titles.get(pid, 'Untitled')}]\n{q.pop(0)}", "score": 1.0})
+
+        return context_compressor.compress(ordered, min_score=0.0)[:top_k]
+
     def _build_messages(self, workspace_id: str, user_message: str, chat_history: Optional[List[Dict[str, str]]] = None, paper_id: Optional[str] = None):
         """Shared helper to build context + messages for both chat() and chat_stream()."""
         context_chunks = self._search_context(workspace_id, user_message, paper_id=paper_id)

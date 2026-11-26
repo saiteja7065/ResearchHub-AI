@@ -10,7 +10,9 @@ def _get_scholarly():
     try:
         from scholarly import scholarly
         return scholarly
-    except ImportError:
+    except Exception as e:
+        # Log the real cause: a broken transitive dependency also lands here, not just a missing package
+        print(f"[Integrations] scholarly import failed: {type(e).__name__}: {e}")
         return None
 
 router = APIRouter(

@@ -21,11 +21,13 @@ class SpecialistAgent:
         self.model = llm.LLM_MODEL
 
     def build_messages(self, workspace_id: str, user_message: str, chat_history: Optional[List[Dict[str, str]]] = None, paper_id: Optional[str] = None) -> Tuple[List[Dict[str, str]], int]:
-        context_chunks = chat_agent._search_context(workspace_id, user_message, top_k=self.top_k, paper_id=paper_id)
+        context_chunks = chat_agent._search_context_balanced(workspace_id, user_message, top_k=self.top_k, paper_id=paper_id)
         truncated_chunks = [chunk[:1000] + "..." if len(chunk) > 1000 else chunk for chunk in context_chunks]
         context_text = "\n\n---\n\n".join(truncated_chunks) if truncated_chunks else "No relevant documents found."
 
         system_prompt = f"""{self.instructions}
+
+Each excerpt below starts with [Paper: <title>]. Several excerpts can come from the same paper, so count and refer to papers by title, not by excerpt.
 
 <context>
 {context_text}

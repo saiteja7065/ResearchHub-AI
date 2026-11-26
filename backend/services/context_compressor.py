@@ -1,5 +1,5 @@
 import re
-from typing import List, Dict
+from typing import List, Dict, Optional
 
 class ContextCompressor:
     def __init__(self, min_similarity_score: float = 0.05, max_jaccard_similarity: float = 0.75, max_total_chars: int = 12000):
@@ -21,7 +21,7 @@ class ContextCompressor:
         union = set1.union(set2)
         return len(intersection) / len(union)
 
-    def compress(self, retrieved_chunks: List[Dict]) -> List[str]:
+    def compress(self, retrieved_chunks: List[Dict], min_score: Optional[float] = None) -> List[str]:
         """
         Compresses a list of Qdrant point payloads (with 'text' and 'score').
         Returns a deduplicated, high-relevance list of context strings.
@@ -31,12 +31,13 @@ class ContextCompressor:
         Chunks should be pre-sorted by score (descending) by Qdrant.
         """
         filtered_chunks = []
-        
+        threshold = self.min_similarity_score if min_score is None else min_score
+
         for item in retrieved_chunks:
             # 1. Filter out low-relevance chunks
             score = item.get("score", 1.0)
             text = item.get("text", "").strip()
-            if score < self.min_similarity_score:
+            if score < threshold:
                 continue
                 
             if not text:
