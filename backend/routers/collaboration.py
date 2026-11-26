@@ -3,7 +3,7 @@ from typing import Optional, List
 from pydantic import BaseModel
 from utils.auth import get_current_user
 from utils.supabase_client import supabase
-from utils.access import require_workspace_access
+from utils.access import require_workspace_access, invalidate_workspace_role
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/members", tags=["collaboration"])
 
@@ -105,6 +105,7 @@ def invite_member(
             "role": req.role
         }
         res = supabase.table("workspace_members").insert(data).execute()
+        invalidate_workspace_role(workspace_id, target_user_id)
         return {"message": f"Successfully invited {req.email}", "data": res.data}
     except Exception as e:
         if "duplicate key value" in str(e).lower() or "unique_violation" in str(e).lower():
@@ -126,6 +127,7 @@ def update_member_role(
         raise HTTPException(status_code=400, detail="Invalid role")
         
     res = supabase.table("workspace_members").update({"role": req.role}).eq("workspace_id", workspace_id).eq("user_id", member_id).execute()
+    invalidate_workspace_role(workspace_id, member_id)
     return {"message": "Success", "data": res.data}
 
 @router.delete("/{member_id}")
@@ -139,4 +141,5 @@ def remove_member(
         raise HTTPException(status_code=403, detail="Only admins can remove members")
         
     res = supabase.table("workspace_members").delete().eq("workspace_id", workspace_id).eq("user_id", member_id).execute()
+    invalidate_workspace_role(workspace_id, member_id)
     return {"message": "Success", "data": res.data}

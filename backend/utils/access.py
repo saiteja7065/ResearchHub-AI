@@ -42,6 +42,12 @@ def get_workspace_role(workspace_id: str, user_id: str) -> Optional[str]:
     return role
 
 
+def invalidate_workspace_role(workspace_id: str, user_id: str) -> None:
+    """Drop a cached role after membership changes, so invites, role changes and removals apply at once."""
+    with _cache_lock:
+        _role_cache.pop((workspace_id, user_id), None)
+
+
 def require_workspace_access(workspace_id: str, user_id: str, roles: Optional[Iterable[str]] = None) -> str:
     """Raise 403 unless the user can access the workspace (with one of `roles`, if given). Returns the role."""
     role = get_workspace_role(workspace_id, user_id)
